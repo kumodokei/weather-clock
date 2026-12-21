@@ -10,13 +10,13 @@
 <meta name="theme-color" content="#000000">
 <title>天気時計</title>
 <style>
-:root{--bg:#000;--ink:#f2f2f2;--dim:#8a8f98;--line:#1d2026;--sun:#ffb340;--rain:#4aa8ff;--snow:#cfe6ff;--cloud:#b9c0ca;--warm:#ff7a59;--cold:#6cc4ff}
+:root{--bg:#000;--ink:#fff;--dim:#aab0b9;--line:#1d2026;--sun:#ffb340;--rain:#4aa8ff;--snow:#cfe6ff;--cloud:#b9c0ca;--warm:#ff7a59;--cold:#6cc4ff}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
 body{font-family:-apple-system,"SF Pro Display","Hiragino Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
  padding:max(2.2vh,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right)) max(2.2vh,env(safe-area-inset-bottom)) max(3vw,env(safe-area-inset-left));
  display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:1fr auto auto;gap:2.5vh 3vw;transition:opacity 2s}
-body.night{opacity:.55}
+body.night{opacity:.8}
 svg{display:block}
 /* 時計 */
 #clock{align-self:center}
@@ -38,16 +38,19 @@ svg{display:block}
 .h .t{color:var(--dim)}
 .h .ic{width:min(8.5vh,4.2vw);height:min(8.5vh,4.2vw)}
 .h .p{color:var(--rain);font-size:.85em;min-height:1.2em}
-.h .p.z{color:#3a3f47}
+.h .p.z{color:#5a606a}
 .h.mid .t{color:var(--ink)}
 /* 日ごと */
-#days{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.5vw;font-size:min(4.4vh,2.2vw)}
-.d{display:flex;align-items:center;gap:.8vw;justify-content:center}
-.d .n{color:var(--dim)}
+/* 今日・明日（明日は6時間ごと4分割） */
+#days{grid-column:1/-1;display:grid;grid-template-columns:auto auto repeat(4,minmax(0,1fr));align-items:center;gap:1.2vw;font-size:min(4.4vh,2.2vw);border-top:1px solid var(--line);padding-top:1.4vh}
+.d{display:flex;align-items:center;gap:.7vw;justify-content:center}
+.d .n,.tl{color:var(--dim)}
+.tl{padding-left:1.5vw;border-left:1px solid var(--line)}
 .d .ic{width:min(7.5vh,3.8vw);height:min(7.5vh,3.8vw);flex:none}
-.d span{white-space:nowrap}
+.d span,.tl{white-space:nowrap}
 .d .hi{color:var(--warm)}.d .lo{color:var(--cold)}
 .d .p{color:var(--rain);font-size:.85em}
+.d .p.z{color:#5a606a}
 #st{position:fixed;right:max(1.5vw,env(safe-area-inset-right));top:max(.8vh,env(safe-area-inset-top));font-size:min(2.8vh,1.4vw);color:#444a53}
 #st.err{color:#c0504d}
 </style>
@@ -66,11 +69,11 @@ const REFRESH_MIN = 15;                  // 天気の再取得間隔（分）
 const NIGHT = [23, 6];                   // この時間帯は画面を暗めにする（開始時, 終了時）
 const BASE = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&timezone=Asia%2FTokyo';
 // 気温・天気・降水量は気象庁モデル(jma_seamless)、降水確率は気象庁モデルに無いので既定モデルから取る
-const URL_JMA = BASE + '&models=jma_seamless&forecast_days=5'
+const URL_JMA = BASE + '&models=jma_seamless&forecast_days=3'
   + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day'
   + '&hourly=temperature_2m,precipitation,weather_code,is_day'
   + '&daily=weather_code,temperature_2m_max,temperature_2m_min';
-const URL_POP = BASE + '&forecast_days=5&hourly=precipitation_probability&daily=precipitation_probability_max';
+const URL_POP = BASE + '&forecast_days=3&hourly=precipitation_probability&daily=precipitation_probability_max';
 
 const $ = id => document.getElementById(id);
 const WD = ['日','月','火','水','木','金','土'];
@@ -158,15 +161,24 @@ function draw(j, p){
   }
   $('hours').innerHTML = hs;
 
-  // 日ごと（今日から4日）
+  // 今日（1日まとめ）＋明日（0-6・6-12・12-18・18-24時の4分割）
   const D = j.daily, DP = p.daily;
-  let ds = '';
-  for (let i = 0; i < 4 && i < D.time.length; i++) {
-    const dt = new Date(D.time[i] + 'T00:00:00');
-    const name = i === 0 ? '今日' : i === 1 ? '明日' : dt.getDate() + '日(' + WD[dt.getDay()] + ')';
-    const k = DP.time.indexOf(D.time[i]), pop = k < 0 ? null : DP.precipitation_probability_max[k];
-    ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(D.weather_code[i], 1) + '</span><span class="hi">' + Math.round(D.temperature_2m_max[i]) + '°</span><span class="lo">' + Math.round(D.temperature_2m_min[i]) + '°</span>' + (pop == null ? '' : '<span class="p">' + pop + '%</span>') + '</div>';
-  }
+  const k0 = DP.time.indexOf(D.time[0]), pop0 = k0 < 0 ? null : DP.precipitation_probability_max[k0];
+  let ds = '<div class="d"><span class="n">今日</span><span class="ic">' + icon(D.weather_code[0], 1) + '</span><span class="hi">' + Math.round(D.temperature_2m_max[0]) + '°</span><span class="lo">' + Math.round(D.temperature_2m_min[0]) + '°</span>' + (pop0 == null ? '' : '<span class="p">' + pop0 + '%</span>') + '</div>';
+  const tmr = D.time[1];
+  ds += '<div class="tl">明日</div>';
+  [['未明', 0], ['朝', 6], ['昼', 12], ['夜', 18]].forEach(([name, s]) => {
+    const idx = [];
+    for (let h = s; h < s + 6; h++) { const t = tmr + 'T' + pad(h) + ':00', i = H.time.indexOf(t); if (i >= 0) idx.push(i); }
+    if (!idx.length) return;
+    const code = Math.max(...idx.map(i => H.weather_code[i]));          // 一番悪い天気を代表に
+    const temps = idx.map(i => H.temperature_2m[i]);
+    const lo = Math.round(Math.min(...temps)), hi = Math.round(Math.max(...temps));
+    const pops = idx.map(i => popAt(H.time[i])).filter(v => v != null);
+    const pop = pops.length ? Math.max(...pops) : null;
+    const mid = idx[Math.floor(idx.length / 2)];
+    ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(code, H.is_day[mid]) + '</span><span>' + (lo === hi ? lo : lo + '〜' + hi) + '°</span>' + (pop == null ? '' : '<span class="p' + (pop < 10 ? ' z' : '') + '">' + pop + '%</span>') + '</div>';
+  });
   $('days').innerHTML = ds;
 }
 
