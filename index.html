@@ -42,12 +42,12 @@ svg{display:block}
 .h.mid .t{color:var(--ink)}
 /* 日ごと */
 /* 今日・明日（明日は6時間ごと4分割） */
-#days{grid-column:1/-1;display:grid;grid-template-columns:auto auto repeat(4,minmax(0,1fr));align-items:center;gap:1.2vw;font-size:min(4.4vh,2.2vw);border-top:1px solid var(--line);padding-top:1.4vh}
-.d{display:flex;align-items:center;gap:.7vw;justify-content:center}
-.d .n,.tl{color:var(--dim)}
-.tl{padding-left:1.5vw;border-left:1px solid var(--line)}
+#days{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;font-size:min(4.4vh,2.2vw);border-top:1px solid var(--line);padding-top:1.4vh}
+.d{display:flex;align-items:center;gap:.6vw;justify-content:center;overflow:hidden}
+.d+.d{border-left:1px solid var(--line)}
+.d .n{color:var(--dim)}
 .d .ic{width:min(7.5vh,3.8vw);height:min(7.5vh,3.8vw);flex:none}
-.d span,.tl{white-space:nowrap}
+.d span{white-space:nowrap}
 .d .hi{color:var(--warm)}.d .lo{color:var(--cold)}
 .d .p{color:var(--rain);font-size:.85em}
 .d .p.z{color:#5a606a}
@@ -161,13 +161,12 @@ function draw(j, p){
   }
   $('hours').innerHTML = hs;
 
-  // 今日（1日まとめ）＋明日（0-6・6-12・12-18・18-24時の4分割）
+  // 今日（1日まとめ）＋明日の朝・昼・夜（6-12・12-18・18-24時）。明日0-6時は夜なら上の12時間表示に出ている
   const D = j.daily, DP = p.daily;
   const k0 = DP.time.indexOf(D.time[0]), pop0 = k0 < 0 ? null : DP.precipitation_probability_max[k0];
   let ds = '<div class="d"><span class="n">今日</span><span class="ic">' + icon(D.weather_code[0], 1) + '</span><span class="hi">' + Math.round(D.temperature_2m_max[0]) + '°</span><span class="lo">' + Math.round(D.temperature_2m_min[0]) + '°</span>' + (pop0 == null ? '' : '<span class="p">' + pop0 + '%</span>') + '</div>';
   const tmr = D.time[1];
-  ds += '<div class="tl">明日</div>';
-  [['未明', 0], ['朝', 6], ['昼', 12], ['夜', 18]].forEach(([name, s]) => {
+  [['明朝', 6], ['明昼', 12], ['明夜', 18]].forEach(([name, s]) => {
     const idx = [];
     for (let h = s; h < s + 6; h++) { const t = tmr + 'T' + pad(h) + ':00', i = H.time.indexOf(t); if (i >= 0) idx.push(i); }
     if (!idx.length) return;
@@ -177,7 +176,7 @@ function draw(j, p){
     const pops = idx.map(i => popAt(H.time[i])).filter(v => v != null);
     const pop = pops.length ? Math.max(...pops) : null;
     const mid = idx[Math.floor(idx.length / 2)];
-    ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(code, H.is_day[mid]) + '</span><span>' + (lo === hi ? lo : lo + '〜' + hi) + '°</span>' + (pop == null ? '' : '<span class="p' + (pop < 10 ? ' z' : '') + '">' + pop + '%</span>') + '</div>';
+    ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(code, H.is_day[mid]) + '</span><span class="hi">' + hi + '°</span><span class="lo">' + lo + '°</span>' + (pop == null ? '' : '<span class="p' + (pop < 10 ? ' z' : '') + '">' + pop + '%</span>') + '</div>';
   });
   $('days').innerHTML = ds;
 }
