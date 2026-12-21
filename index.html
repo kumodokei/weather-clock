@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="天気時計">
+<meta name="theme-color" content="#000000">
+<title>天気時計</title>
+<style>
+:root{--bg:#000;--ink:#f2f2f2;--dim:#8a8f98;--line:#1d2026;--sun:#ffb340;--rain:#4aa8ff;--snow:#cfe6ff;--cloud:#b9c0ca;--warm:#ff7a59;--cold:#6cc4ff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden}
+body{font-family:-apple-system,"SF Pro Display","Hiragino Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+ padding:max(2.2vh,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right)) max(2.2vh,env(safe-area-inset-bottom)) max(3vw,env(safe-area-inset-left));
+ display:grid;grid-template-columns:1.25fr 1fr;grid-template-rows:1fr auto auto;gap:2.5vh 3vw;transition:opacity 2s}
+body.night{opacity:.55}
+svg{display:block}
+/* 時計 */
+#clock{align-self:center}
+#time{font-weight:200;font-size:min(30vh,15vw);line-height:.9;letter-spacing:-.02em}
+#time .c{animation:blink 2s steps(1) infinite}
+#time small{font-size:.28em;font-weight:300;color:var(--dim);margin-left:.15em;letter-spacing:0}
+@keyframes blink{50%{opacity:.25}}
+#date{font-size:min(6.2vh,3.2vw);color:var(--dim);margin-top:1.2vh;font-weight:400}
+/* 現在 */
+#now{align-self:center;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 2vw}
+#now .ic{width:min(26vh,13vw);height:min(26vh,13vw)}
+#nowT{font-size:min(19vh,9.5vw);font-weight:200;line-height:1}
+#nowT sup{font-size:.4em;vertical-align:.95em;color:var(--dim)}
+#nowL{font-size:min(5.8vh,2.9vw);margin-top:.4vh}
+#nowS{font-size:min(4.6vh,2.3vw);color:var(--dim);margin-top:.6vh;grid-column:1/-1}
+/* 時間ごと */
+#hours{grid-column:1/-1;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border-top:1px solid var(--line);padding-top:1.6vh}
+.h{display:grid;justify-items:center;gap:.5vh;font-size:min(4.4vh,2.2vw)}
+.h .t{color:var(--dim)}
+.h .ic{width:min(8.5vh,4.2vw);height:min(8.5vh,4.2vw)}
+.h .p{color:var(--rain);font-size:.85em;min-height:1.2em}
+.h .p.z{color:#3a3f47}
+.h.mid .t{color:var(--ink)}
+/* 日ごと */
+#days{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.5vw;font-size:min(4.4vh,2.2vw)}
+.d{display:flex;align-items:center;gap:.8vw;justify-content:center}
+.d .n{color:var(--dim)}
+.d .ic{width:min(7.5vh,3.8vw);height:min(7.5vh,3.8vw);flex:none}
+.d span{white-space:nowrap}
+.d .hi{color:var(--warm)}.d .lo{color:var(--cold)}
+.d .p{color:var(--rain);font-size:.85em}
+#st{position:fixed;right:max(1.5vw,env(safe-area-inset-right));top:max(.8vh,env(safe-area-inset-top));font-size:min(2.8vh,1.4vw);color:#444a53}
+#st.err{color:#c0504d}
+</style>
+</head>
+<body>
+<section id="clock"><div id="time">--:--</div><div id="date"></div></section>
+<section id="now"><div class="ic" id="nowI"></div><div><div id="nowT">--<sup>°</sup></div><div id="nowL"></div></div><div id="nowS"></div></section>
+<section id="hours"></section>
+<section id="days"></section>
+<div id="st">読み込み中…</div>
+<script>
+{
+// ===== 設定 =====
+const LAT = 34.6937, LON = 135.5023;      // 大阪
+const REFRESH_MIN = 15;                  // 天気の再取得間隔（分）
+const NIGHT = [23, 6];                   // この時間帯は画面を暗めにする（開始時, 終了時）
+const BASE = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&timezone=Asia%2FTokyo';
+// 気温・天気・降水量は気象庁モデル(jma_seamless)、降水確率は気象庁モデルに無いので既定モデルから取る
+const URL_JMA = BASE + '&models=jma_seamless&forecast_days=5'
+  + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day'
+  + '&hourly=temperature_2m,precipitation,weather_code,is_day'
+  + '&daily=weather_code,temperature_2m_max,temperature_2m_min';
+const URL_POP = BASE + '&forecast_days=5&hourly=precipitation_probability&daily=precipitation_probability_max';
+
+const $ = id => document.getElementById(id);
+const WD = ['日','月','火','水','木','金','土'];
+const pad = n => String(n).padStart(2, '0');
+
+// ===== 天気コード → ラベル・アイコン =====
+function kind(c){
+  if (c === 0) return 'clear';
+  if (c === 1) return 'mostly';
+  if (c === 2) return 'partly';
+  if (c === 3) return 'cloud';
+  if (c === 45 || c === 48) return 'fog';
+  if (c >= 51 && c <= 67) return 'rain';
+  if (c >= 71 && c <= 77) return 'snow';
+  if (c >= 80 && c <= 82) return 'rain';
+  if (c === 85 || c === 86) return 'snow';
+  if (c >= 95) return 'thunder';
+  return 'cloud';
+}
+const LABEL = {0:'快晴',1:'晴れ',2:'晴れ時々曇り',3:'曇り',45:'霧',48:'霧',51:'霧雨',53:'霧雨',55:'強い霧雨',56:'着氷性の霧雨',57:'着氷性の霧雨',61:'小雨',63:'雨',65:'強い雨',66:'着氷性の雨',67:'着氷性の雨',71:'小雪',73:'雪',75:'大雪',77:'霧雪',80:'にわか雨',81:'にわか雨',82:'激しいにわか雨',85:'にわか雪',86:'強いにわか雪',95:'雷雨',96:'雷雨（ひょう）',99:'雷雨（ひょう）'};
+
+const SUN = '<circle cx="32" cy="32" r="11" fill="var(--sun)"/><g stroke="var(--sun)" stroke-width="3.5" stroke-linecap="round">' +
+  [0,45,90,135,180,225,270,315].map(a => { const r = a*Math.PI/180; return '<line x1="'+(32+Math.cos(r)*17)+'" y1="'+(32+Math.sin(r)*17)+'" x2="'+(32+Math.cos(r)*23)+'" y2="'+(32+Math.sin(r)*23)+'"/>'; }).join('') + '</g>';
+const MOON = '<path d="M40 14a18 18 0 1 0 10 31A15 15 0 0 1 40 14z" fill="#e8d9a8"/>';
+const CLOUD = (x=0,y=0,c='var(--cloud)') => '<path transform="translate('+x+' '+y+')" d="M20 50h26a11 11 0 0 0 0-22 15 15 0 0 0-29 3A10 10 0 0 0 20 50z" fill="'+c+'"/>';
+function icon(code, day){
+  const k = kind(code), sky = day ? SUN : MOON;
+  let s = '';
+  if (k === 'clear') s = sky;
+  else if (k === 'mostly') s = sky + CLOUD(8,10,'#d6dbe2');
+  else if (k === 'partly') s = '<g transform="translate(-8 -8) scale(.85)">'+sky+'</g>' + CLOUD(4,4);
+  else if (k === 'cloud') s = CLOUD(-6,-4,'#7d8590') + CLOUD(2,2);
+  else if (k === 'fog') s = CLOUD(0,-8) + '<g stroke="var(--cloud)" stroke-width="3.5" stroke-linecap="round"><line x1="12" y1="50" x2="52" y2="50"/><line x1="18" y1="57" x2="46" y2="57"/></g>';
+  else if (k === 'rain') s = CLOUD(0,-8) + '<g stroke="var(--rain)" stroke-width="3.5" stroke-linecap="round"><line x1="22" y1="48" x2="19" y2="57"/><line x1="32" y1="48" x2="29" y2="57"/><line x1="42" y1="48" x2="39" y2="57"/></g>';
+  else if (k === 'snow') s = CLOUD(0,-8) + '<g fill="var(--snow)"><circle cx="21" cy="52" r="3"/><circle cx="32" cy="56" r="3"/><circle cx="43" cy="52" r="3"/></g>';
+  else if (k === 'thunder') s = CLOUD(0,-8,'#7d8590') + '<path d="M33 44l-8 11h7l-3 9 10-13h-7l3-7z" fill="var(--sun)"/>';
+  return '<svg viewBox="0 0 64 64" width="100%" height="100%">' + s + '</svg>';
+}
+
+// ===== 時計 =====
+function tick(){
+  const d = new Date();
+  $('time').innerHTML = d.getHours() + '<span class="c">:</span>' + pad(d.getMinutes()) + '<small>' + pad(d.getSeconds()) + '</small>';
+  $('date').textContent = (d.getMonth()+1) + '月' + d.getDate() + '日（' + WD[d.getDay()] + '）';
+  const h = d.getHours(), [a, b] = NIGHT;
+  document.body.classList.toggle('night', a > b ? (h >= a || h < b) : (h >= a && h < b));
+  setTimeout(tick, 1000 - d.getMilliseconds() + 5);
+}
+
+// ===== 天気 =====
+let last = 0;
+async function load(){
+  try {
+    const [j, p] = await Promise.all([fetch(URL_JMA).then(r => r.json()), fetch(URL_POP).then(r => r.json())]);
+    if (j.error || p.error) throw new Error(j.reason || p.reason);
+    draw(j, p);
+    last = Date.now();
+    const d = new Date();
+    $('st').className = '';
+    $('st').textContent = '更新 ' + d.getHours() + ':' + pad(d.getMinutes()) + ' · Open-Meteo（気象庁モデル）' + (lock ? '' : ' · 画面ON不可');
+  } catch (e) {
+    $('st').className = 'err';
+    $('st').textContent = '取得失敗 ' + new Date().toTimeString().slice(0,5) + (last ? '（前回の表示を継続）' : '');
+  }
+}
+
+function draw(j, p){
+  const c = j.current;
+  $('nowI').innerHTML = icon(c.weather_code, c.is_day);
+  $('nowT').innerHTML = Math.round(c.temperature_2m) + '<sup>°</sup>';
+  $('nowL').textContent = LABEL[c.weather_code] || '';
+  $('nowS').textContent = '体感 ' + Math.round(c.apparent_temperature) + '°　湿度 ' + c.relative_humidity_2m + '%　風 ' + (c.wind_speed_10m/3.6).toFixed(1) + 'm/s' + (c.precipitation > 0 ? '　降水 ' + c.precipitation + 'mm' : '');
+
+  // 次の12時間
+  const H = j.hourly, P = p.hourly;
+  const nowKey = c.time.slice(0, 13);
+  let i0 = H.time.findIndex(t => t.slice(0, 13) === nowKey);
+  if (i0 < 0) i0 = 0;
+  const popAt = t => { const k = P.time.indexOf(t); return k < 0 ? null : P.precipitation_probability[k]; };
+  let hs = '';
+  for (let i = i0 + 1; i <= i0 + 12 && i < H.time.length; i++) {
+    const hr = +H.time[i].slice(11, 13), pop = popAt(H.time[i]), mm = H.precipitation[i];
+    const ptxt = mm >= 0.5 ? mm.toFixed(mm < 10 ? 1 : 0) + 'mm' : (pop == null ? '' : pop + '%');
+    hs += '<div class="h' + (hr === 0 ? ' mid' : '') + '"><div class="t">' + (hr === 0 ? '0時' : hr) + '</div><div class="ic">' + icon(H.weather_code[i], H.is_day[i]) + '</div><div>' + Math.round(H.temperature_2m[i]) + '°</div><div class="p' + ((pop || 0) < 10 && mm < 0.5 ? ' z' : '') + '">' + ptxt + '</div></div>';
+  }
+  $('hours').innerHTML = hs;
+
+  // 日ごと（今日から4日）
+  const D = j.daily, DP = p.daily;
+  let ds = '';
+  for (let i = 0; i < 4 && i < D.time.length; i++) {
+    const dt = new Date(D.time[i] + 'T00:00:00');
+    const name = i === 0 ? '今日' : i === 1 ? '明日' : dt.getDate() + '日(' + WD[dt.getDay()] + ')';
+    const k = DP.time.indexOf(D.time[i]), pop = k < 0 ? null : DP.precipitation_probability_max[k];
+    ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(D.weather_code[i], 1) + '</span><span class="hi">' + Math.round(D.temperature_2m_max[i]) + '°</span><span class="lo">' + Math.round(D.temperature_2m_min[i]) + '°</span>' + (pop == null ? '' : '<span class="p">' + pop + '%</span>') + '</div>';
+  }
+  $('days').innerHTML = ds;
+}
+
+function schedule(){
+  // 毎時0,15,30,45分＋ランダム数十秒で取得（APIへの集中を避ける）
+  const ms = REFRESH_MIN * 60000, now = Date.now();
+  const next = Math.ceil((now + 1000) / ms) * ms + 20000 + Math.random() * 40000;
+  setTimeout(() => { load(); schedule(); }, next - now);
+}
+
+// ===== 画面を消さない（Wake Lock） =====
+let lock = null;
+async function keepAwake(){
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || lock) return;
+  try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); }
+  catch (e) { lock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { keepAwake(); if (Date.now() - last > 5 * 60000) load(); }
+});
+// 初回はタップが必要な環境があるので、タップでも取り直し＋天気の再取得
+document.addEventListener('click', () => { keepAwake(); if (Date.now() - last > 60000) load(); });
+
+// 長時間つけっぱなし用：毎日4時に再読み込み（ページ更新の反映・メモリ解放）
+(function dailyReload(){
+  const n = new Date(), t = new Date(n); t.setHours(4, 0, 0, 0); if (t <= n) t.setDate(t.getDate() + 1);
+  setTimeout(() => location.reload(), t - n);
+})();
+
+tick(); keepAwake().then(load); schedule();
+}
+</script>
+</body>
+</html>
