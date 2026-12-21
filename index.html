@@ -33,16 +33,17 @@ svg{display:block}
 #nowL{font-size:min(5.8vh,2.9vw);margin-top:.4vh}
 #nowS{font-size:min(4.6vh,2.3vw);color:var(--dim);margin-top:.6vh;grid-column:1/-1}
 /* 時間ごと */
-#hours{grid-column:1/-1;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));border-top:1px solid var(--line);padding-top:1.6vh}
-.h{display:grid;justify-items:center;gap:.5vh;font-size:min(4.4vh,2.2vw)}
+#hours{grid-column:1/-1;display:grid;grid-template-columns:repeat(18,minmax(0,1fr));border-top:1px solid var(--line);padding-top:1.6vh}
+.h{display:grid;justify-items:center;gap:.5vh;font-size:min(4vh,2vw);white-space:nowrap}
 .h .t{color:var(--dim)}
-.h .ic{width:min(8.5vh,4.2vw);height:min(8.5vh,4.2vw)}
+.h .ic{width:min(7vh,3.4vw);height:min(7vh,3.4vw)}
 .h .p{color:var(--rain);font-size:.85em;min-height:1.2em}
 .h .p.z{color:#5a606a}
 .h.mid .t{color:var(--ink)}
 /* 日ごと */
 /* 今日・明日（明日は6時間ごと4分割） */
-#days{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;font-size:min(4.4vh,2.2vw);border-top:1px solid var(--line);padding-top:1.4vh}
+#days{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.9fr) repeat(3,minmax(0,1.1fr));align-items:center;font-size:min(4vh,2vw);border-top:1px solid var(--line);padding-top:1.4vh}
+.d .n small{font-size:.8em;margin-right:.25em}
 .d{display:flex;align-items:center;gap:.6vw;justify-content:center;overflow:hidden}
 .d+.d{border-left:1px solid var(--line)}
 .d .n{color:var(--dim)}
@@ -69,11 +70,11 @@ const REFRESH_MIN = 15;                  // 天気の再取得間隔（分）
 const NIGHT = [23, 6];                   // この時間帯は画面を暗めにする（開始時, 終了時）
 const BASE = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&timezone=Asia%2FTokyo';
 // 気温・天気・降水量は気象庁モデル(jma_seamless)、降水確率は気象庁モデルに無いので既定モデルから取る
-const URL_JMA = BASE + '&models=jma_seamless&forecast_days=3'
+const URL_JMA = BASE + '&models=jma_seamless&forecast_days=4'
   + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day'
   + '&hourly=temperature_2m,precipitation,weather_code,is_day'
   + '&daily=weather_code,temperature_2m_max,temperature_2m_min';
-const URL_POP = BASE + '&forecast_days=3&hourly=precipitation_probability&daily=precipitation_probability_max';
+const URL_POP = BASE + '&forecast_days=4&hourly=precipitation_probability&daily=precipitation_probability_max';
 
 const $ = id => document.getElementById(id);
 const WD = ['日','月','火','水','木','金','土'];
@@ -154,22 +155,26 @@ function draw(j, p){
   if (i0 < 0) i0 = 0;
   const popAt = t => { const k = P.time.indexOf(t); return k < 0 ? null : P.precipitation_probability[k]; };
   let hs = '';
-  for (let i = i0 + 1; i <= i0 + 12 && i < H.time.length; i++) {
+  const HOURS = 18;
+  for (let i = i0 + 1; i <= i0 + HOURS && i < H.time.length; i++) {
     const hr = +H.time[i].slice(11, 13), pop = popAt(H.time[i]), mm = H.precipitation[i];
     const ptxt = mm >= 0.5 ? mm.toFixed(mm < 10 ? 1 : 0) + 'mm' : (pop == null ? '' : pop + '%');
     hs += '<div class="h' + (hr === 0 ? ' mid' : '') + '"><div class="t">' + (hr === 0 ? '0時' : hr) + '</div><div class="ic">' + icon(H.weather_code[i], H.is_day[i]) + '</div><div>' + Math.round(H.temperature_2m[i]) + '°</div><div class="p' + ((pop || 0) < 10 && mm < 0.5 ? ' z' : '') + '">' + ptxt + '</div></div>';
   }
   $('hours').innerHTML = hs;
 
-  // 今日（1日まとめ）＋明日の朝・昼・夜（6-12・12-18・18-24時）。明日0-6時は夜なら上の12時間表示に出ている
+  // 今日（1日まとめ）＋1時間ごと表示の続きを6時間区切り（0・6・12・18時始まり）で3枠
   const D = j.daily, DP = p.daily;
   const k0 = DP.time.indexOf(D.time[0]), pop0 = k0 < 0 ? null : DP.precipitation_probability_max[k0];
   let ds = '<div class="d"><span class="n">今日</span><span class="ic">' + icon(D.weather_code[0], 1) + '</span><span class="hi">' + Math.round(D.temperature_2m_max[0]) + '°</span><span class="lo">' + Math.round(D.temperature_2m_min[0]) + '°</span>' + (pop0 == null ? '' : '<span class="p">' + pop0 + '%</span>') + '</div>';
-  const tmr = D.time[1];
-  [['明朝', 6], ['明昼', 12], ['明夜', 18]].forEach(([name, s]) => {
+  let s0 = i0 + HOURS + 1;                                    // 1時間ごと表示の次の時刻
+  s0 -= (+H.time[Math.min(s0, H.time.length - 1)].slice(11, 13)) % 6;   // 6時間の区切りまで戻す（隙間を作らない）
+  for (let b = 0; b < 3; b++) {
     const idx = [];
-    for (let h = s; h < s + 6; h++) { const t = tmr + 'T' + pad(h) + ':00', i = H.time.indexOf(t); if (i >= 0) idx.push(i); }
-    if (!idx.length) return;
+    for (let i = s0 + b * 6; i < s0 + b * 6 + 6 && i < H.time.length; i++) idx.push(i);
+    if (!idx.length) break;
+    const sh = +H.time[idx[0]].slice(11, 13);
+    const name = sh + '-' + (sh + 6) + '時';
     const code = Math.max(...idx.map(i => H.weather_code[i]));          // 一番悪い天気を代表に
     const temps = idx.map(i => H.temperature_2m[i]);
     const lo = Math.round(Math.min(...temps)), hi = Math.round(Math.max(...temps));
@@ -177,7 +182,7 @@ function draw(j, p){
     const pop = pops.length ? Math.max(...pops) : null;
     const mid = idx[Math.floor(idx.length / 2)];
     ds += '<div class="d"><span class="n">' + name + '</span><span class="ic">' + icon(code, H.is_day[mid]) + '</span><span class="hi">' + hi + '°</span><span class="lo">' + lo + '°</span>' + (pop == null ? '' : '<span class="p' + (pop < 10 ? ' z' : '') + '">' + pop + '%</span>') + '</div>';
-  });
+  }
   $('days').innerHTML = ds;
 }
 
