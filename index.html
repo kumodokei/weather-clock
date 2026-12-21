@@ -129,16 +129,40 @@ function tick(){
 }
 
 // ===== 天気 =====
+// 今の気温・湿度・風は予報モデルではなく、気象庁アメダス「大阪」（中央区大手前）の実測値を使う
+// （予報モデルは格子の平均なので、都心だと気温が低く湿度が高く出る）
+const AMEDAS = 'https://www.jma.go.jp/bosai/amedas/data/';
+const AMEDAS_ID = '62078';
+async function amedas(){
+  const t = (await fetch(AMEDAS + 'latest_time.txt').then(r => r.text())).trim();   // 例 2026-12-21T23:20:00+09:00
+  const ymd = t.slice(0, 4) + t.slice(5, 7) + t.slice(8, 10), h3 = pad(Math.floor(+t.slice(11, 13) / 3) * 3);
+  const j = await fetch(AMEDAS + 'point/' + AMEDAS_ID + '/' + ymd + '_' + h3 + '.json').then(r => r.json());
+  const keys = Object.keys(j).sort();
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const v = j[keys[i]];
+    if (v.temp && v.temp[1] === 0) return { time: keys[i].slice(8, 10) + ':' + keys[i].slice(10, 12), temp: v.temp[0], hum: v.humidity && v.humidity[1] === 0 ? v.humidity[0] : null, wind: v.wind && v.wind[1] === 0 ? v.wind[0] : null };
+  }
+  return null;
+}
+// 体感温度（Open-Meteoと同じオーストラリア気象局の式）
+const feels = (t, rh, ws) => t + 0.33 * (rh / 100 * 6.105 * Math.exp(17.27 * t / (237.7 + t))) - 0.70 * ws - 4.00;
+
 let last = 0;
 async function load(){
   try {
-    const [j, p] = await Promise.all([fetch(URL_JMA).then(r => r.json()), fetch(URL_POP).then(r => r.json())]);
+    const [j, p, a] = await Promise.all([fetch(URL_JMA).then(r => r.json()), fetch(URL_POP).then(r => r.json()), amedas().catch(() => null)]);
     if (j.error || p.error) throw new Error(j.reason || p.reason);
+    if (a) {   // 実測で上書き
+      j.current.temperature_2m = a.temp;
+      if (a.hum != null) j.current.relative_humidity_2m = a.hum;
+      if (a.wind != null) j.current.wind_speed_10m = a.wind * 3.6;
+      if (a.hum != null && a.wind != null) j.current.apparent_temperature = feels(a.temp, a.hum, a.wind);
+    }
     draw(j, p);
     last = Date.now();
     const d = new Date();
     $('st').className = '';
-    $('st').textContent = '更新 ' + d.getHours() + ':' + pad(d.getMinutes()) + ' · Open-Meteo（気象庁モデル）';
+    $('st').textContent = '更新 ' + d.getHours() + ':' + pad(d.getMinutes()) + (a ? ' · 現在値：アメダス大阪 ' + a.time : ' · 現在値：予報モデル') + ' · 予報：Open-Meteo（気象庁モデル）';
   } catch (e) {
     $('st').className = 'err';
     $('st').textContent = '取得失敗 ' + new Date().toTimeString().slice(0,5) + (last ? '（前回の表示を継続）' : '');
