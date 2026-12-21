@@ -39,6 +39,9 @@ svg{display:block}
 .h .ic{width:min(7vh,3.4vw);height:min(7vh,3.4vw)}
 .h .p{color:var(--rain);font-size:.85em;min-height:1.2em}
 .h .p.z{color:#5a606a}
+.h .w{color:var(--dim);font-size:.8em;display:flex;align-items:center;gap:.1em}
+.h .w i{font-style:normal;display:inline-block;line-height:1}
+.h .w.s{color:#e0a030}
 .h.mid .t{color:var(--ink)}
 /* 日ごと */
 /* 今日・明日（明日は6時間ごと4分割） */
@@ -76,7 +79,7 @@ const BASE = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longit
 // 気温・天気・降水量は気象庁モデル(jma_seamless)、降水確率は気象庁モデルに無いので既定モデルから取る
 const URL_JMA = BASE + '&models=jma_seamless&forecast_days=4'
   + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day'
-  + '&hourly=temperature_2m,precipitation,weather_code,is_day'
+  + '&hourly=temperature_2m,precipitation,weather_code,is_day,wind_speed_10m,wind_direction_10m'
   + '&daily=weather_code,temperature_2m_max,temperature_2m_min';
 const URL_POP = BASE + '&forecast_days=4&hourly=precipitation_probability&daily=precipitation_probability_max';
 
@@ -169,6 +172,14 @@ async function load(){
   }
 }
 
+// 風：m/s（10未満は小数1桁）＋風が吹いていく向きの矢印。8m/s以上は色を変える
+function windCell(kmh, dir){
+  if (kmh == null) return '<div class="w"></div>';
+  const ms = kmh / 3.6, v = ms < 10 ? ms.toFixed(1) : Math.round(ms);
+  const arrow = dir == null ? '' : '<i style="transform:rotate(' + (dir + 180) + 'deg)">↑</i>';
+  return '<div class="w' + (ms >= 8 ? ' s' : '') + '">' + arrow + v + '</div>';
+}
+
 function draw(j, p){
   const c = j.current;
   $('nowI').innerHTML = icon(c.weather_code, c.is_day);
@@ -187,7 +198,7 @@ function draw(j, p){
   for (let i = i0 + 1; i <= i0 + HOURS && i < H.time.length; i++) {
     const hr = +H.time[i].slice(11, 13), pop = popAt(H.time[i]), mm = H.precipitation[i];
     const ptxt = mm >= 0.5 ? mm.toFixed(mm < 10 ? 1 : 0) + 'mm' : (pop == null ? '' : pop + '%');
-    hs += '<div class="h' + (hr === 0 ? ' mid' : '') + '"><div class="t">' + (hr === 0 ? '0時' : hr) + '</div><div class="ic">' + icon(H.weather_code[i], H.is_day[i]) + '</div><div>' + Math.round(H.temperature_2m[i]) + '°</div><div class="p' + ((pop || 0) < 10 && mm < 0.5 ? ' z' : '') + '">' + ptxt + '</div></div>';
+    hs += '<div class="h' + (hr === 0 ? ' mid' : '') + '"><div class="t">' + (hr === 0 ? '0時' : hr) + '</div><div class="ic">' + icon(H.weather_code[i], H.is_day[i]) + '</div><div>' + Math.round(H.temperature_2m[i]) + '°</div><div class="p' + ((pop || 0) < 10 && mm < 0.5 ? ' z' : '') + '">' + ptxt + '</div>' + windCell(H.wind_speed_10m[i], H.wind_direction_10m[i]) + '</div>';
   }
   $('hours').innerHTML = hs;
 
